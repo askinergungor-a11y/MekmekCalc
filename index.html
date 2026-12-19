@@ -1565,22 +1565,51 @@
         if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
         if (audioCtx.state === "suspended") audioCtx.resume();
         const now = audioCtx.currentTime;
-        const beep = (freq, start, dur, wave = "sine", gainVal = 0.08) => {
+
+        // Warm acoustic marimba/kalimba voice routed through a gentle low-pass filter (zero harsh electronic buzz)
+        const softPluck = (freq, start, dur, peakGain = 0.035, cutoff = 1100, endFreq = null) => {
           const osc = audioCtx.createOscillator();
+          const filter = audioCtx.createBiquadFilter();
           const g = audioCtx.createGain();
-          osc.type = wave;
+
+          osc.type = "sine";
           osc.frequency.setValueAtTime(freq, start);
-          g.gain.setValueAtTime(gainVal, start);
-          g.gain.exponentialRampToValueAtTime(0.0008, start + dur);
-          osc.connect(g);
+          if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq, start + dur);
+
+          filter.type = "lowpass";
+          filter.frequency.setValueAtTime(cutoff, start);
+          filter.Q.setValueAtTime(0.7, start);
+
+          // Soft 8ms attack prevents speaker click/pop, natural acoustic decay
+          g.gain.setValueAtTime(0.0001, start);
+          g.gain.linearRampToValueAtTime(peakGain, start + 0.008);
+          g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+
+          osc.connect(filter);
+          filter.connect(g);
           g.connect(audioCtx.destination);
           osc.start(start);
-          osc.stop(start + dur);
+          osc.stop(start + dur + 0.015);
         };
-        if (type === "correct") { beep(523.25, now, 0.1, "sine", 0.09); beep(659.25, now + 0.07, 0.16, "sine", 0.1); }
-        else if (type === "wrong") { beep(220, now, 0.12, "triangle", 0.07); beep(180, now + 0.09, 0.16, "triangle", 0.07); }
-        else if (type === "complete") { [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => beep(f, now + i * 0.08, 0.22, "sine", 0.08)); }
-        else if (type === "tap") { beep(440, now, 0.025, "sine", 0.03); }
+
+        if (type === "tap") {
+          // Subtle, warm wooden droplet tick — quiet and never irritating
+          softPluck(280, now, 0.042, 0.016, 480, 175);
+        } else if (type === "correct") {
+          // Gentle warm acoustic fifth (G4 -> C5) with soft overtone bloom
+          softPluck(392.0, now, 0.19, 0.036, 1050);
+          softPluck(523.25, now + 0.075, 0.28, 0.042, 1250);
+          softPluck(1046.5, now + 0.075, 0.16, 0.007, 1400);
+        } else if (type === "wrong") {
+          // Soft muted low wooden knock (calm, never a harsh buzzer)
+          softPluck(196.0, now, 0.14, 0.030, 420, 165);
+          softPluck(164.81, now + 0.095, 0.20, 0.028, 380, 148);
+        } else if (type === "complete") {
+          // Warm acoustic kalimba chord bloom (G4 - B4 - D5 - G5)
+          [392.0, 493.88, 587.33, 783.99].forEach((f, i) => {
+            softPluck(f, now + i * 0.095, 0.34, 0.034, 1300);
+          });
+        }
       } catch (e) { /* ignore */ }
     }
 
@@ -6135,6 +6164,54 @@
       requestAnimationFrame(stepIris);
     }
 
+    function buildDeepRuleLessonData(unit, lesson, part, deep, activePartIdx, totalParts) {
+      const course = state.activeCourse || "calc";
+      const key = `${part.title || ""} ${part.formula || ""} ${part.explain || ""}`.toLowerCase();
+
+      // Subject-tailored conceptual depth & recognition cues
+      let whyItWorks = "";
+      let whenToUse = "";
+      let frqRubricTip = "";
+
+      if (course === "bio") {
+        whyItWorks = `In AP Biology (${unitLabelText(unit)}: ${unit.title}), ${part.title} explains a core biological mechanism rather than a memorized label. ${part.explain} Always connect the molecular or cellular structure directly to its biological function—if you alter the shape, gradient, or regulatory signal shown in "${part.formula}", the downstream cellular output changes predictably.`;
+        whenToUse = `Look for experimental tables, enzyme/population curves, or mutation prompts in ${unit.title} that ask you to predict what happens when a variable increases, decreases, or is blocked. Whenever a prompt mentions ${part.title.toLowerCase()} or tests how a system maintains homeostasis, anchor your reasoning to "${part.formula}".`;
+        frqRubricTip = `AP Bio FRQ Scoring Tip: Earn full points by writing (1) a clear Claim (increase / decrease / no change), (2) Evidence from the graph or formula (${part.formula}), and (3) Biological Reasoning linking structure, energy flow, or selective advantage to the outcome.`;
+      } else if (course === "phys") {
+        whyItWorks = `In AP Physics C (${unitLabelText(unit)}: ${unit.title}), ${part.title} connects calculus directly to physical law. ${part.explain} Notice how "${part.formula}" tells you both the quantitative relationship and the limiting behavior—checking what happens as a variable approaches 0 or ∞ immediately reveals whether your setup is physically sensible.`;
+        whenToUse = `Reach for ${part.title} whenever a Mechanics or E&M problem gives a non-constant rate, field, or force, asks for a differential equation or integral setup, or tests how changing one physical parameter (mass, radius, charge, resistance, or time) scales the result.`;
+        frqRubricTip = `AP Physics C FRQ Scoring Tip: Always start by writing the fundamental law (${part.formula}) symbolically before substituting numbers, explicitly define your positive coordinate direction or Gaussian/Amperian loop, and include SI units on every numerical final answer.`;
+      } else {
+        whyItWorks = `In AP Calculus BC (${unitLabelText(unit)}: ${unit.title}), ${part.title} is a foundational tool that shows up both standalone and inside multi-part FRQs. ${part.explain} Think of "${part.formula}" in two ways at once: algebraically (how to compute an exact value) and geometrically (what the curve, slope, or signed area is actually doing on the graph).`;
+        whenToUse = `Use ${part.title} the moment you recognize the exact structure of "${part.formula}" in an expression, table of values, or derivative/integral graph. Checking the rule's conditions first (continuity, differentiability, domain, or convergence criteria) prevents nearly every classic AP trap.`;
+        frqRubricTip = `AP Calculus BC FRQ Scoring Tip: Graders award points for showing the explicit setup (${part.formula}) before simplifying, keeping exact values (like π, ln 2, e) or rounding final decimals to 3 decimal places, and writing concise calculus justifications (e.g., "changes from positive to negative").`;
+      }
+
+      // Build 4-step concrete solving playbook combining unit deep steps + rule-specific execution
+      const unitSteps = (deep && Array.isArray(deep.steps)) ? deep.steps : [];
+      const playbook = [
+        `Spot the Trigger & Verify Conditions: Confirm the problem matches "${part.title}" and check every required domain, sign, or hypothesis condition before writing down an answer.`,
+        `Write the Core Rule Explicitly: Start from ${part.formula} so your setup is locked in and you avoid sign or missing-factor slips.`,
+        unitSteps[activePartIdx % Math.max(1, unitSteps.length)] || `Execute Step-by-Step: Substitute the given values or functions cleanly, simplifying one layer at a time without skipping algebra.`,
+        `Sanity-Check the Final Answer: Verify units, boundary/limiting behavior, and whether your result matches the visual graph trend shown below.`
+      ];
+
+      // Find 1–2 connected flashcards in the same unit for deeper synthesis
+      const relatedCards = FLASHCARDS
+        .filter(c => c.unit === unit.id && c.front.toLowerCase() !== part.title.toLowerCase())
+        .slice(activePartIdx % 2, (activePartIdx % 2) + 2);
+
+      // Build graph-reading cues
+      const graphCues = (deep && Array.isArray(deep.graphHowTo) && deep.graphHowTo.length > 0)
+        ? deep.graphHowTo.slice(0, 3)
+        : [
+            `Check both axes and units first so you know whether you are reading a value, a slope (rate), or an area (accumulation).`,
+            `Identify key boundary points, asymptotes, intercepts, or inflection/equilibrium points directly on the curve.`
+          ];
+
+      return { whyItWorks, whenToUse, frqRubricTip, playbook, relatedCards, graphCues };
+    }
+
     function openNodeModal(unit, lesson, forcedPartIdx = null) {
       const ruleParts = getLessonRuleParts(unit, lesson);
       const totalParts = ruleParts.length;
@@ -6165,46 +6242,112 @@
 
       const ruleGraph = renderRuleGraphSVG(unit.id, part);
 
+      const deepData = buildDeepRuleLessonData(unit, lesson, part, deep, activePartIdx, totalParts);
+      const relatedHtml = deepData.relatedCards.length > 0 ? `
+        <div class="mc-card p-5">
+          <div class="text-[11px] font-bold uppercase tracking-wider mb-3" style="color: var(--text-muted);">Connected Concepts in ${unitLabelText(unit)}</div>
+          <div class="flex flex-col gap-2.5">
+            ${deepData.relatedCards.map(c => `
+              <div class="p-3.5 rounded-xl border" style="background-color: var(--bg-subtle); border-color: var(--border-color);">
+                <div class="flex flex-wrap items-baseline justify-between gap-2 mb-1">
+                  <span class="text-xs font-bold">${c.front}</span>
+                  <span class="math text-xs font-semibold" style="color: var(--ink);">${c.back}</span>
+                </div>
+                <p class="text-xs leading-relaxed" style="color: var(--text-muted);">${c.detail || ""}</p>
+              </div>
+            `).join("")}
+          </div>
+        </div>` : "";
+
       document.getElementById("nodeModalBody").innerHTML = `
         <!-- Clean Segmented Progress Bar (Reveals one rule at a time) -->
         <div class="flex flex-col gap-2">
           <div class="flex items-center justify-between text-[11px] font-semibold">
-            <span style="color: var(--ink);">Rule ${activePartIdx + 1} of ${totalParts}</span>
+            <span style="color: var(--ink);">Rule ${activePartIdx + 1} of ${totalParts} · Deep Study Guide</span>
             <span style="color: var(--text-muted);">${doneParts} / ${totalParts} completed</span>
           </div>
           <div class="flex items-center gap-1.5">${segBarHtml}</div>
         </div>
 
-        <!-- Focused Rule Explanation Card -->
-        <div class="mc-card p-5 animate-pop" style="border-left: 3.5px solid var(--ink);">
+        <!-- 1. Core Formula & Deep Conceptual Breakdown -->
+        <div class="mc-card p-5 sm:p-6 animate-pop" style="border-left: 3.5px solid var(--ink);">
           <div class="flex items-center justify-between gap-2 mb-1.5">
             <span class="text-[10px] font-bold uppercase tracking-widest" style="color: var(--ink);">Rule ${activePartIdx + 1} of ${totalParts}</span>
             ${isPartDone ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full" style="background-color: var(--ink-soft); color: var(--text-main);">Completed ✓</span>` : ""}
           </div>
-          <h3 class="text-base sm:text-lg font-bold tracking-tight mb-2.5">${part.title}</h3>
-          <div class="p-3.5 rounded-xl border mb-3" style="background-color: var(--bg-subtle); border-color: var(--border-color);">
+          <h3 class="text-lg sm:text-xl font-bold tracking-tight mb-3">${part.title}</h3>
+          <div class="p-4 rounded-xl border mb-4" style="background-color: var(--bg-subtle); border-color: var(--border-color);">
+            <div class="text-[10px] font-bold uppercase tracking-wider mb-1" style="color: var(--text-muted);">Core Formula / Rule</div>
             <div class="math text-sm sm:text-base font-semibold">${part.formula}</div>
           </div>
-          <p class="text-xs sm:text-sm leading-relaxed mb-3">${part.explain}</p>
-          <div class="p-3 rounded-xl border text-xs leading-relaxed" style="background-color: var(--bg-main); border-color: var(--border-color); color: var(--text-muted);">
-            <strong style="color: var(--text-main);">Worked Example / Tip:</strong> ${part.example}
+
+          <div class="space-y-3 text-xs sm:text-sm leading-relaxed">
+            <div>
+              <div class="text-[11px] font-bold uppercase tracking-wider mb-1" style="color: var(--ink);">How &amp; Why It Works</div>
+              <p>${deepData.whyItWorks}</p>
+            </div>
+            <div class="pt-2 border-t" style="border-color: var(--border-color);">
+              <div class="text-[11px] font-bold uppercase tracking-wider mb-1" style="color: var(--text-muted);">When to Use It on the AP Exam</div>
+              <p style="color: var(--text-muted);">${deepData.whenToUse}</p>
+            </div>
           </div>
         </div>
 
-        <!-- Rule-Specific Visual Graph (Centered & Aligned) -->
-        <div class="mc-card p-4" style="background-color: var(--bg-subtle);">
-          <div class="text-[11px] font-bold uppercase tracking-wider mb-2.5 text-center" style="color: var(--text-muted);">Visual Graph · ${part.title}</div>
+        <!-- 2. Step-by-Step Solving Playbook -->
+        <div class="mc-card p-5 sm:p-6">
+          <div class="text-[11px] font-bold uppercase tracking-wider mb-3" style="color: var(--ink);">Step-by-Step Solving Playbook</div>
+          <ol class="flex flex-col gap-3">
+            ${deepData.playbook.map((stepTxt, idx) => `
+              <li class="flex items-start gap-3 text-xs sm:text-sm leading-relaxed">
+                <span class="w-6 h-6 rounded-lg flex items-center justify-center text-[11px] font-bold shrink-0 mt-0.5" style="background-color: var(--ink-soft); color: var(--ink);">${idx + 1}</span>
+                <span>${stepTxt}</span>
+              </li>
+            `).join("")}
+          </ol>
+        </div>
+
+        <!-- 3. Detailed Worked Example Walkthrough -->
+        <div class="mc-card p-5 sm:p-6">
+          <div class="text-[11px] font-bold uppercase tracking-wider mb-2.5" style="color: var(--ink);">Worked Example Walkthrough</div>
+          <div class="p-4 rounded-xl border mb-3 text-xs sm:text-sm leading-relaxed" style="background-color: var(--bg-subtle); border-color: var(--border-color);">
+            <div class="font-semibold mb-1.5" style="color: var(--text-main);">Example Application</div>
+            <p>${part.example}</p>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+            <div class="p-3 rounded-xl border" style="background-color: var(--bg-main); border-color: var(--border-color);">
+              <div class="font-bold mb-1" style="color: var(--text-main);">Key Checkpoint</div>
+              <p style="color: var(--text-muted);">Before finalizing, double-check that every term matches <span class="math font-semibold">${part.formula}</span> and no negative sign or constant factor was dropped.</p>
+            </div>
+            <div class="p-3 rounded-xl border" style="background-color: var(--bg-main); border-color: var(--border-color);">
+              <div class="font-bold mb-1" style="color: var(--text-main);">AP Grader Note</div>
+              <p style="color: var(--text-muted);">${deepData.frqRubricTip}</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4. Rule-Specific Visual Graph + How to Read It -->
+        <div class="mc-card p-5" style="background-color: var(--bg-subtle);">
+          <div class="text-[11px] font-bold uppercase tracking-wider mb-2.5 text-center" style="color: var(--text-muted);">Visual Model · ${part.title}</div>
           <div class="rule-graph-frame mb-3">
             ${ruleGraph.svg}
           </div>
-          <p class="text-xs leading-relaxed text-center px-1" style="color: var(--text-main);">${ruleGraph.caption}</p>
+          <p class="text-xs sm:text-sm leading-relaxed text-center px-1 mb-3" style="color: var(--text-main);">${ruleGraph.caption}</p>
+          <div class="p-3.5 rounded-xl border text-xs leading-relaxed" style="background-color: var(--bg-card); border-color: var(--border-color);">
+            <div class="font-bold uppercase tracking-wider text-[10px] mb-1.5" style="color: var(--ink);">How to Read This Diagram on the Exam</div>
+            <ul class="list-disc pl-4 space-y-1" style="color: var(--text-muted);">
+              ${deepData.graphCues.map(cue => `<li>${cue}</li>`).join("")}
+            </ul>
+          </div>
         </div>
 
-        <!-- AP Exam Trap Warning -->
-        <div class="p-3.5 rounded-xl border-l-2 text-xs leading-relaxed" style="border-color: var(--ink); background-color: var(--bg-subtle);">
-          <span class="font-bold uppercase tracking-wider text-[10px] block mb-0.5">AP Exam Trap to Avoid</span>
-          ${deep.apTrap}
-        </div>
+        ${relatedHtml}
+
+        <!-- 5. AP Exam Trap Warning -->
+        ${deep && deep.apTrap ? `
+        <div class="mc-card p-4 sm:p-5" style="border-left: 3px solid var(--border-strong);">
+          <div class="text-[10px] font-bold uppercase tracking-widest mb-1" style="color: var(--text-muted);">Watch Out · Common AP Trap</div>
+          <p class="text-xs sm:text-sm leading-relaxed">${deep.apTrap}</p>
+        </div>` : ""}
       `;
 
       const modal = document.getElementById("nodeModal");
