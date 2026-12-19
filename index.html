@@ -64,7 +64,8 @@
       padding-top: calc(0.75rem + env(safe-area-inset-top, 0px));
     }
     .safe-bottom-nav {
-      padding-bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px));
+      padding-top: 0.35rem;
+      padding-bottom: max(0.45rem, calc(env(safe-area-inset-bottom, 0px) * 0.45));
     }
     #authScreen, #onboardingScreen, #lessonOverlay, #lessonLoadingScreen {
       padding-top: env(safe-area-inset-top, 0px);
@@ -963,7 +964,7 @@
     <div class="auth-orb" style="width: 300px; height: 300px; bottom: -90px; right: -50px; background: var(--ink); animation-delay: -5s;"></div>
 
     <!-- Top-Right Theme Toggle on Auth Screen -->
-    <button id="btnAuthTheme" type="button" class="mc-btn mc-btn-outline fixed top-5 right-5 z-10 px-3 py-2 text-xs" aria-label="Toggle Theme">
+    <button id="btnAuthTheme" type="button" class="mc-btn mc-btn-outline fixed z-10 px-3 py-2 text-xs" style="top: calc(12px + env(safe-area-inset-top, 0px)); right: 16px;" aria-label="Toggle Theme">
       <span id="authThemeIcon"></span><span id="authThemeLabel">Dark Mode</span>
     </button>
 
@@ -1368,7 +1369,7 @@
 
   <!-- FULLSCREEN DETAILED LESSON BRIEFING & GRAPH WALKTHROUGH -->
   <div id="nodeModal" class="fixed inset-0 z-40 hidden flex-col" style="background-color: var(--bg-main);">
-    <div class="w-full border-b px-4 sm:px-6 py-3.5 flex items-center gap-3" style="border-color: var(--border-color); background-color: var(--bg-card);">
+    <div class="w-full border-b px-4 sm:px-6 pb-3.5 safe-top-header flex items-center gap-3" style="border-color: var(--border-color); background-color: var(--bg-card);">
       <button id="btnCloseNodeModal" class="mc-btn mc-btn-outline px-3 py-2 text-xs shrink-0" aria-label="Exit lesson">
         <span data-static-icon="x"></span><span>Exit</span>
       </button>
